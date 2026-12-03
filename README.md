@@ -69,7 +69,7 @@ An empty or whitespace-only input leaves its field unchanged.
 If all three inputs are empty, the job fails before it calls Kubernetes.
 The client secret is a password parameter.
 For the URL, supply the complete API address, for example
-`https://infisical.dev.raulstechtips.dev/api`.
+`https://infisical.prod.raulstechtips.dev/api`.
 
 The library fixes the credentials namespace to `infisical`, the Secret name
 to `universal-auth-credentials`, and the connection namespace to `default`.

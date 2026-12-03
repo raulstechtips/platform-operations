@@ -13,7 +13,7 @@ fi
 
 # Infisical holds the MinIO keys of the backup bucket. A later change moves
 # these values to the production Infisical.
-INFISICAL_API_URL="https://infisical.dev.raulstechtips.dev/api"
+INFISICAL_API_URL="https://infisical.prod.raulstechtips.dev/api"
 INFISICAL_PROJECT_ID="a86484a5-93d4-4443-a85f-105e822d5973"
 INFISICAL_ENV="dev"
 INFISICAL_PATH="/minio/users/database-backups/rw"
