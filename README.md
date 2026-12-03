@@ -3,6 +3,10 @@
 Manual Jenkins jobs for cluster operations. Each job calls the shared library.
 These jobs do not build an application repository.
 
+The `scripts` directory holds operator scripts. An operator runs them from a
+workstation. Jenkins does not discover or run them. See
+[Operator scripts](#operator-scripts).
+
 ## Job discovery
 
 The root `Jenkinsfile` calls `discoverJobsPipeline()` from the shared library.
@@ -346,7 +350,137 @@ after the build.
 4. Check the build's **Console Output** and description for the created
    branches.
 
+## Operator scripts
+
+The scripts use the operator's own kubeconfig contexts and Infisical login.
+Kubernetes RBAC and Infisical access decide who can run them.
+
+### CNPG database backup and copy
+
+| Script | Purpose |
+| --- | --- |
+| `scripts/cnpg/backup.sh` | Dump one database of a CNPG cluster to the S3 bucket `database-backups-dev`. |
+| `scripts/cnpg/copy.sh` | Restore a backup into an existing database of a CNPG cluster. The database name and the owner can be different from the source. |
+
+The scripts need:
+
+- Bash 4 or later, `kubectl`, `mc` (MinIO client), `infisical`, `jq`, `curl`,
+  `shasum` and `base64` on the workstation.
+- A kubeconfig context that can `exec` into the CNPG pods and read the owner
+  Secret in the cluster namespace.
+- An Infisical login (`infisical login`) with read access to project `k3s`,
+  environment `dev`, path `/minio/users/database-backups/rw`.
+
+All Postgres commands run inside the CNPG primary as the `postgres` user.
+The scripts do not use a database password.
+
+#### S3 keys
+
+Before the first prompt, the scripts read `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY` from Infisical. This order lets you stop Infisical
+itself at a later prompt, for example when you move the Infisical database.
+
+- If Infisical does not respond, the scripts ask for the two keys. The
+  terminal does not show what you type.
+- If Infisical responds but the read fails (for example, an expired login),
+  the scripts stop. Run `infisical login`, then run the script again.
+
+The keys go only into the environment of the `mc` command. They are not
+written to a file or put on a command line.
+
+#### Backup layout
+
+Each backup is one folder in `database-backups-dev`. The name is
+`<cluster>-<database>-<UTC time>`, for example
+`pg-prod-keycloak-20261203T003052Z`:
+
+```text
+database-backups-dev/
++-- pg-prod-keycloak-20261203T003052Z/
+    +-- pg-prod-keycloak-20261203T003052Z.dump   pg_dump custom format
+    +-- pg-prod-keycloak-20261203T003052Z.json   metadata
+```
+
+The JSON file holds the source context, namespace, cluster, database and
+Postgres version, the SHA-256 and size of the dump, the row count of each
+table, and the warnings. Cluster and database names can contain hyphens, so
+the scripts read these values from the JSON file, not from the folder name.
+
+#### Back up a database
+
+1. Run `scripts/cnpg/backup.sh`.
+2. Answer the prompts:
+
+   | Prompt | Value |
+   | --- | --- |
+   | Source kube context | Number or name from the list. There is no default. |
+   | Namespace | Namespace of the CNPG cluster, for example `prod` |
+   | CNPG cluster | Cluster name, for example `pg-prod` |
+   | Database | Database to dump, for example `keycloak` |
+
+3. The script prints the backup name. Keep it for `copy.sh`.
+
+The application can keep running. The row counts and the dump read the same
+Postgres snapshot, so they agree.
+
+The script prints a `WARNING` and continues when the source has grants to
+other roles, default privileges, or database settings. `copy.sh` does not
+restore these. The warnings are also stored in the JSON file.
+
+#### Copy a backup into a database
+
+Before you start:
+
+- The target database must exist. The script does not create or drop
+  databases; CNPG owns them. A new cluster has the `initdb` database, `app`
+  by default.
+- Stop every application that uses the target database, for example
+  `kubectl scale deploy/<name> -n <namespace> --replicas=0`. The script stops
+  when the target database has open connections.
+
+1. Run `scripts/cnpg/copy.sh`.
+2. Answer the prompts:
+
+   | Prompt | Value |
+   | --- | --- |
+   | Backup folder name | Name printed by `backup.sh` |
+   | Target kube context | Number or name from the list. There is no default. |
+   | Namespace | Namespace of the target CNPG cluster |
+   | CNPG cluster | Target cluster name |
+   | Database | Target database. Default `app`. |
+   | Secret that holds the owner user name | Default `<cluster>-app`, the Secret that CNPG creates |
+   | User name key in that Secret | Default `username` |
+
+3. Read the summary, then type `y` to continue.
+
+The script then does these steps:
+
+1. It downloads the dump and checks its SHA-256. On a mismatch it stops and
+   changes nothing.
+2. It drops every non-system schema in the target database and creates
+   `public` again, as Postgres creates it.
+3. It restores the dump. The owner role from the Secret owns every restored
+   object.
+4. It compares the row count of every table with the JSON file. On a
+   difference it stops with an error.
+
+CNPG adds the function `public.user_search(text)` to a database for PgBouncer
+poolers. The target keeps its own copy, owned by `postgres`. The copy from the
+dump is not kept.
+
+If the restore fails, run `copy.sh` again. It resets the target database
+first. After a successful copy, start the application again.
+
+The restore runs as the owner role, so an extension that only a superuser can
+create fails the restore.
+
 ## Local verification
+
+For the operator scripts, run from this repository:
+
+```text
+shellcheck -x scripts/cnpg/*.sh
+```
 
 From `jenkins-shared-library`, run:
 
