@@ -16,7 +16,7 @@ usage() {
   cat <<'EOF'
 Usage: backup.sh
 
-Dump one database of a CNPG cluster to the S3 bucket database-backups-dev.
+Dump one database of a CNPG cluster to the S3 bucket database-backups-prod.
 The script asks for the kube context, namespace, cluster and database.
 The application can keep running: the dump and the row counts come from one
 consistent snapshot.

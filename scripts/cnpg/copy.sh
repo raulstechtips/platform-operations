@@ -17,7 +17,7 @@ usage() {
   cat <<'EOF'
 Usage: copy.sh
 
-Restore a backup from the S3 bucket database-backups-dev into an existing
+Restore a backup from the S3 bucket database-backups-prod into an existing
 database of a CNPG cluster. The script asks for the backup folder name, then
 the target kube context, namespace, cluster, database and owner Secret.
 

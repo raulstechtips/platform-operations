@@ -359,7 +359,7 @@ Kubernetes RBAC and Infisical access decide who can run them.
 
 | Script | Purpose |
 | --- | --- |
-| `scripts/cnpg/backup.sh` | Dump one database of a CNPG cluster to the S3 bucket `database-backups-dev`. |
+| `scripts/cnpg/backup.sh` | Dump one database of a CNPG cluster to the S3 bucket `database-backups-prod`. |
 | `scripts/cnpg/copy.sh` | Restore a backup into an existing database of a CNPG cluster. The database name and the owner can be different from the source. |
 
 The scripts need:
@@ -369,7 +369,7 @@ The scripts need:
 - A kubeconfig context that can `exec` into the CNPG pods and read the owner
   Secret in the cluster namespace.
 - An Infisical login (`infisical login`) with read access to project `k3s`,
-  environment `dev`, path `/minio/users/database-backups/rw`.
+  environment `prod`, path `/minio/users/database-backups/rw`.
 
 All Postgres commands run inside the CNPG primary as the `postgres` user.
 The scripts do not use a database password.
@@ -390,12 +390,12 @@ written to a file or put on a command line.
 
 #### Backup layout
 
-Each backup is one folder in `database-backups-dev`. The name is
+Each backup is one folder in `database-backups-prod`. The name is
 `<cluster>-<database>-<UTC time>`, for example
 `pg-prod-keycloak-20261203T003052Z`:
 
 ```text
-database-backups-dev/
+database-backups-prod/
 +-- pg-prod-keycloak-20261203T003052Z/
     +-- pg-prod-keycloak-20261203T003052Z.dump   pg_dump custom format
     +-- pg-prod-keycloak-20261203T003052Z.json   metadata

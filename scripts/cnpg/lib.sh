@@ -11,15 +11,14 @@ if [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
   exit 1
 fi
 
-# Infisical holds the MinIO keys of the backup bucket. A later change moves
-# these values to the production Infisical.
-INFISICAL_API_URL="https://infisical.dev.raulstechtips.dev/api"
+# The production Infisical holds the MinIO keys of the backup bucket.
+INFISICAL_API_URL="https://infisical.prod.raulstechtips.dev/api"
 INFISICAL_PROJECT_ID="a86484a5-93d4-4443-a85f-105e822d5973"
-INFISICAL_ENV="dev"
+INFISICAL_ENV="prod"
 INFISICAL_PATH="/minio/users/database-backups/rw"
 
-S3_ENDPOINT="https://s3-api.dev.raulstechtips.dev"
-S3_BUCKET="database-backups-dev"
+S3_ENDPOINT="https://s3-api.prod.raulstechtips.dev"
+S3_BUCKET="database-backups-prod"
 S3_ALIAS="dbbackups"
 
 # CNPG adds this function to every database it manages. PgBouncer poolers use it
