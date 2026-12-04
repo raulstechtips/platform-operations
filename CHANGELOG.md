@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Point the CNPG scripts `backup.sh` and `copy.sh` at production: S3 endpoint `s3-api.prod.raulstechtips.dev`, bucket `database-backups-prod`, and the production Infisical `infisical.prod.raulstechtips.dev`, environment `prod` ([DEVSECOPS-229](https://raulstechtips.atlassian.net/browse/DEVSECOPS-229)).
+
 ### Fixed
 
 [Unreleased]: https://github.com/raulstechtips/platform-operations/commits/main
