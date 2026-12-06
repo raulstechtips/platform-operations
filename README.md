@@ -352,8 +352,8 @@ after the build.
 
 ## Operator scripts
 
-The scripts use the operator's own kubeconfig contexts and Infisical login.
-Kubernetes RBAC and Infisical access decide who can run them.
+The scripts use the operator's own Infisical login. Infisical access decides
+who can run them.
 
 ### CNPG database backup and copy
 
@@ -366,10 +366,10 @@ The scripts need:
 
 - Bash 4 or later, `kubectl`, `mc` (MinIO client), `infisical`, `jq`, `curl`,
   `shasum` and `base64` on the workstation.
-- A kubeconfig context that can `exec` into the CNPG pods and read the owner
-  Secret in the cluster namespace.
-- An Infisical login (`infisical login`) with read access to project `k3s`,
-  environment `prod`, path `/minio/users/database-backups/rw`.
+- An Infisical login (`infisical login`) with read access to project `k3s`:
+  - environment `prod`, path `/minio/users/database-backups/rw` (S3 keys);
+  - environment `dev` or `prod`, path `/admin/kubernetes`, key
+    `KUBECONFIG_ADMIN` (admin kubeconfig of the cluster that you select).
 
 All Postgres commands run inside the CNPG primary as the `postgres` user.
 The scripts do not use a database password.
@@ -388,6 +388,22 @@ itself at a later prompt, for example when you move the Infisical database.
 The keys go only into the environment of the `mc` command. They are not
 written to a file or put on a command line.
 
+#### Kubeconfig
+
+The scripts do not use `~/.kube/config` or a local kube context. At the
+cluster prompt you type `dev` or `prod`. The script then reads
+`KUBECONFIG_ADMIN` from Infisical, environment `dev` or `prod`, path
+`/admin/kubernetes`, and uses its context `default`. This works also when
+Keycloak is down and the OIDC contexts do not work.
+
+- The kubeconfig is read at the cluster prompt, before the later prompts. You
+  can stop Infisical after that prompt.
+- If the read fails, or the cluster does not answer with that kubeconfig, the
+  script stops. Run `infisical login`, then run the script again.
+
+The kubeconfig stays in a shell variable. Each `kubectl` command gets it
+through a pipe (`--kubeconfig <(...)`). It is not written to a file.
+
 #### Backup layout
 
 Each backup is one folder in `database-backups-prod`. The name is
@@ -401,7 +417,8 @@ database-backups-prod/
     +-- pg-prod-keycloak-20261203T003052Z.json   metadata
 ```
 
-The JSON file holds the source context, namespace, cluster, database and
+The JSON file holds the source cluster (`dev` or `prod`, in the field
+`source.context`), namespace, CNPG cluster, database and
 Postgres version, the SHA-256 and size of the dump, the row count of each
 table, and the warnings. Cluster and database names can contain hyphens, so
 the scripts read these values from the JSON file, not from the folder name.
@@ -413,7 +430,7 @@ the scripts read these values from the JSON file, not from the folder name.
 
    | Prompt | Value |
    | --- | --- |
-   | Source kube context | Number or name from the list. There is no default. |
+   | Source cluster (dev or prod) | `dev` or `prod`. There is no default. |
    | Namespace | Namespace of the CNPG cluster, for example `prod` |
    | CNPG cluster | Cluster name, for example `pg-prod` |
    | Database | Database to dump, for example `keycloak` |
@@ -444,7 +461,7 @@ Before you start:
    | Prompt | Value |
    | --- | --- |
    | Backup folder name | Name printed by `backup.sh` |
-   | Target kube context | Number or name from the list. There is no default. |
+   | Target cluster (dev or prod) | `dev` or `prod`. There is no default. |
    | Namespace | Namespace of the target CNPG cluster |
    | CNPG cluster | Target cluster name |
    | Database | Target database. Default `app`. |

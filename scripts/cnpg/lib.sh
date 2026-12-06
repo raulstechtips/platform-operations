@@ -2,9 +2,10 @@
 #
 # Shared functions for backup.sh and copy.sh. Source this file; do not run it.
 #
-# The scripts run as the operator: kubectl uses the operator's own contexts and
-# the Infisical CLI uses the operator's own login. Postgres commands run inside
-# the CNPG primary as the postgres user, so no database password is needed.
+# The scripts run as the operator: the Infisical CLI uses the operator's own
+# login, and kubectl uses the admin kubeconfig that Infisical holds for the
+# selected cluster. Postgres commands run inside the CNPG primary as the
+# postgres user, so no database password is needed.
 
 if [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
   printf 'These scripts need Bash 4 or later; this is Bash %s. On macOS, install bash with Homebrew.\n' "$BASH_VERSION" >&2
@@ -16,6 +17,12 @@ INFISICAL_API_URL="https://infisical.prod.raulstechtips.dev/api"
 INFISICAL_PROJECT_ID="a86484a5-93d4-4443-a85f-105e822d5973"
 INFISICAL_ENV="prod"
 INFISICAL_PATH="/minio/users/database-backups/rw"
+
+# Each Infisical environment holds the admin kubeconfig of its own cluster:
+# dev -> the dev cluster, prod -> the prod cluster.
+KUBECONFIG_PATH="/admin/kubernetes"
+KUBECONFIG_KEY="KUBECONFIG_ADMIN"
+KUBECONFIG_CONTEXT="default"
 
 S3_ENDPOINT="https://s3-api.prod.raulstechtips.dev"
 S3_BUCKET="database-backups-prod"
@@ -74,22 +81,20 @@ confirm() {
   case "$reply" in [yY]*) ;; *) die "aborted by the operator" ;; esac
 }
 
-# No default: the current context is never used by accident.
-select_context() {
-  local var=$1 label=$2 reply i
-  local -a contexts
-  mapfile -t contexts < <(kubectl config get-contexts -o name)
-  [ "${#contexts[@]}" -gt 0 ] || die "kubectl has no contexts"
-  printf '%s:\n' "$label" >&2
-  for i in "${!contexts[@]}"; do printf '  %d) %s\n' "$((i + 1))" "${contexts[$i]}" >&2; done
-  ask reply "Context number or name"
-  if [[ "$reply" =~ ^[0-9]+$ ]] && [ "$reply" -ge 1 ] && [ "$reply" -le "${#contexts[@]}" ]; then
-    reply=${contexts[$((reply - 1))]}
-  fi
-  for i in "${contexts[@]}"; do
-    if [ "$i" = "$reply" ]; then printf -v "$var" '%s' "$reply"; return 0; fi
-  done
-  die "unknown context: $reply"
+# No default: the cluster is never chosen by accident. The kubeconfig is read
+# at this prompt, so Infisical can stop at a later prompt. It stays in a shell
+# variable and reaches kubectl through a pipe; it is never written to a file.
+select_cluster() {
+  ask KUBE_ENV "$1 (dev or prod)"
+  case "$KUBE_ENV" in dev|prod) ;; *) die "unknown cluster '$KUBE_ENV'; use dev or prod" ;; esac
+  KUBE_CONFIG=$(infisical secrets get "$KUBECONFIG_KEY" --plain --silent \
+                  --domain "$INFISICAL_API_URL" --projectId "$INFISICAL_PROJECT_ID" \
+                  --env "$KUBE_ENV" --path "$KUBECONFIG_PATH") \
+    || die "reading $KUBECONFIG_KEY from Infisical $KUBE_ENV $KUBECONFIG_PATH failed. Run 'infisical login' and check your access."
+  [ -n "$KUBE_CONFIG" ] || die "$KUBECONFIG_KEY in Infisical $KUBE_ENV $KUBECONFIG_PATH is empty"
+  kubectl_env get namespace kube-system -o name >/dev/null \
+    || die "cannot reach the $KUBE_ENV cluster with the kubeconfig from Infisical"
+  info "kubeconfig     Infisical $KUBE_ENV $KUBECONFIG_PATH"
 }
 
 # Read the bucket keys before any other prompt. During an Infisical migration
@@ -125,12 +130,13 @@ s3() {
     mc --quiet --no-color "$@"
 }
 
-kube() { kubectl --context "$KUBE_CONTEXT" -n "$NAMESPACE" "$@"; }
+kubectl_env() { kubectl --kubeconfig <(printf '%s\n' "$KUBE_CONFIG") --context "$KUBECONFIG_CONTEXT" "$@"; }
+kube() { kubectl_env -n "$NAMESPACE" "$@"; }
 
 find_primary() {
   PRIMARY=$(kube get cluster "$CLUSTER" -o jsonpath='{.status.currentPrimary}') \
-    || die "cannot read cluster '$CLUSTER' in $KUBE_CONTEXT/$NAMESPACE"
-  [ -n "$PRIMARY" ] || die "cluster '$CLUSTER' in $KUBE_CONTEXT/$NAMESPACE has no current primary"
+    || die "cannot read cluster '$CLUSTER' in $KUBE_ENV/$NAMESPACE"
+  [ -n "$PRIMARY" ] || die "cluster '$CLUSTER' in $KUBE_ENV/$NAMESPACE has no current primary"
 }
 
 psql_q() {
