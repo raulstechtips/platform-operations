@@ -84,7 +84,15 @@ confirm() {
 # No default: the cluster is never chosen by accident. The kubeconfig is read
 # at this prompt, so Infisical can stop at a later prompt. It stays in a shell
 # variable and reaches kubectl through a pipe; it is never written to a file.
+# Infisical not reachable -> pick a local kube context. Any other Infisical
+# error stops, the same as for the S3 keys.
 select_cluster() {
+  if ! curl -fsS -o /dev/null --max-time 10 "$INFISICAL_API_URL/status" 2>/dev/null; then
+    warn "Infisical is not reachable at $INFISICAL_API_URL. Select a local kube context."
+    select_local_context "$1"
+    return 0
+  fi
+  KUBE_SOURCE=infisical
   ask KUBE_ENV "$1 (dev or prod)"
   case "$KUBE_ENV" in dev|prod) ;; *) die "unknown cluster '$KUBE_ENV'; use dev or prod" ;; esac
   KUBE_CONFIG=$(infisical secrets get "$KUBECONFIG_KEY" --plain --silent \
@@ -95,6 +103,32 @@ select_cluster() {
   kubectl_env get namespace kube-system -o name >/dev/null \
     || die "cannot reach the $KUBE_ENV cluster with the kubeconfig from Infisical"
   info "kubeconfig     Infisical $KUBE_ENV $KUBECONFIG_PATH"
+}
+
+# The operator's own kubeconfig. No default: the current context is never used
+# by accident. An OIDC context does not work while Keycloak is down.
+select_local_context() {
+  local reply i
+  local -a contexts
+  KUBE_SOURCE=local
+  mapfile -t contexts < <(kubectl config get-contexts -o name)
+  [ "${#contexts[@]}" -gt 0 ] || die "kubectl has no local contexts"
+  printf '%s:\n' "$1" >&2
+  for i in "${!contexts[@]}"; do printf '  %d) %s\n' "$((i + 1))" "${contexts[$i]}" >&2; done
+  ask reply "Context number or name"
+  if [[ "$reply" =~ ^[0-9]+$ ]] && [ "$reply" -ge 1 ] && [ "$reply" -le "${#contexts[@]}" ]; then
+    reply=${contexts[$((reply - 1))]}
+  fi
+  for i in "${contexts[@]}"; do
+    if [ "$i" = "$reply" ]; then
+      KUBE_ENV=$reply
+      kubectl_env get namespace kube-system -o name >/dev/null \
+        || die "cannot reach the cluster of local context $KUBE_ENV"
+      info "kubeconfig     local context $KUBE_ENV"
+      return 0
+    fi
+  done
+  die "unknown context: $reply"
 }
 
 # Read the bucket keys before any other prompt. During an Infisical migration
@@ -130,7 +164,10 @@ s3() {
     mc --quiet --no-color "$@"
 }
 
-kubectl_env() { kubectl --kubeconfig <(printf '%s\n' "$KUBE_CONFIG") --context "$KUBECONFIG_CONTEXT" "$@"; }
+kubectl_env() {
+  if [ "$KUBE_SOURCE" = local ]; then kubectl --context "$KUBE_ENV" "$@"
+  else kubectl --kubeconfig <(printf '%s\n' "$KUBE_CONFIG") --context "$KUBECONFIG_CONTEXT" "$@"; fi
+}
 kube() { kubectl_env -n "$NAMESPACE" "$@"; }
 
 find_primary() {
