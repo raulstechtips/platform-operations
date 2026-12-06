@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Point the CNPG scripts `backup.sh` and `copy.sh` at production: S3 endpoint `s3-api.prod.raulstechtips.dev`, bucket `database-backups-prod`, and the production Infisical `infisical.prod.raulstechtips.dev`, environment `prod` ([DEVSECOPS-229](https://raulstechtips.atlassian.net/browse/DEVSECOPS-229)).
+- The CNPG scripts `backup.sh` and `copy.sh` no longer use local kube contexts. The cluster prompt takes `dev` or `prod`, and the script reads the admin kubeconfig `KUBECONFIG_ADMIN` from Infisical, environment `dev` or `prod`, path `/admin/kubernetes`. The kubeconfig goes to `kubectl` through a pipe and is not written to a file, so the scripts work also when Keycloak (OIDC login) is down. The `source.context` field of a new backup holds `dev` or `prod` ([DEVSECOPS-233](https://raulstechtips.atlassian.net/browse/DEVSECOPS-233)).
 
 ### Fixed
 
