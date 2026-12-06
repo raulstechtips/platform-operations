@@ -390,8 +390,8 @@ written to a file or put on a command line.
 
 #### Kubeconfig
 
-The scripts do not use `~/.kube/config` or a local kube context. At the
-cluster prompt you type `dev` or `prod`. The script then reads
+Normally the scripts do not use `~/.kube/config` or a local kube context. At
+the cluster prompt you type `dev` or `prod`. The script then reads
 `KUBECONFIG_ADMIN` from Infisical, environment `dev` or `prod`, path
 `/admin/kubernetes`, and uses its context `default`. This works also when
 Keycloak is down and the OIDC contexts do not work.
@@ -400,6 +400,12 @@ Keycloak is down and the OIDC contexts do not work.
   can stop Infisical after that prompt.
 - If the read fails, or the cluster does not answer with that kubeconfig, the
   script stops. Run `infisical login`, then run the script again.
+- If Infisical does not respond, for example when you restore the Infisical
+  database, the script shows a `WARNING` and a list of your local kube
+  contexts. Type the number or name of a context. There is no default. The
+  `source.context` field of a backup then holds the context name. An OIDC
+  context does not work while Keycloak is down; use a context with an admin
+  certificate.
 
 The kubeconfig stays in a shell variable. Each `kubectl` command gets it
 through a pipe (`--kubeconfig <(...)`). It is not written to a file.
@@ -430,7 +436,7 @@ the scripts read these values from the JSON file, not from the folder name.
 
    | Prompt | Value |
    | --- | --- |
-   | Source cluster (dev or prod) | `dev` or `prod`. There is no default. |
+   | Source cluster (dev or prod) | `dev` or `prod`. There is no default. When Infisical does not respond: a local context number or name. |
    | Namespace | Namespace of the CNPG cluster, for example `prod` |
    | CNPG cluster | Cluster name, for example `pg-prod` |
    | Database | Database to dump, for example `keycloak` |
@@ -461,7 +467,7 @@ Before you start:
    | Prompt | Value |
    | --- | --- |
    | Backup folder name | Name printed by `backup.sh` |
-   | Target cluster (dev or prod) | `dev` or `prod`. There is no default. |
+   | Target cluster (dev or prod) | `dev` or `prod`. There is no default. When Infisical does not respond: a local context number or name. |
    | Namespace | Namespace of the target CNPG cluster |
    | CNPG cluster | Target cluster name |
    | Database | Target database. Default `app`. |
