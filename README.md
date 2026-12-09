@@ -26,6 +26,7 @@ Jenkins home
     +-- Rotate Minio Keys
     +-- Delete Minio User
     +-- Infisical Release Sync
+    +-- Release
 ```
 
 Discovery reads filenames matching `pipelines/*.Jenkinsfile`. It does not
@@ -349,6 +350,59 @@ after the build.
 3. Select **Build**.
 4. Check the build's **Console Output** and description for the created
    branches.
+
+## Release
+
+Entry point: `pipelines/release.Jenkinsfile`.
+
+The job releases one repository. It is the only way to start a release: a
+repository `main` job refuses `RELEASE_VERSION` when `Jobs/release` did not
+start the build. The job:
+
+1. Reads the highest `X.Y.Z` tag of the repository (`0.0.0` when there is no
+   release) and increases the selected part by 1. `Major` and `Minor` set the
+   lower parts to 0.
+2. Starts `raulstechtips/<repository>/main` with `RELEASE_VERSION` and
+   `RELEASE_NOTES`, and waits for it. That build releases `CHANGELOG.md`, builds
+   and publishes the release artifacts, pushes the `release: X.Y.Z` commit and
+   the tag, and runs the Argo release step. The job takes the result of that
+   build: a failed SecObserve gate makes both builds unstable, not failed.
+
+| Input | Value |
+| --- | --- |
+| `REPOSITORY` | Drop-down list of the repositories whose `main` job has the `RELEASE_VERSION` parameter. The list is read each time the page opens. |
+| `BUMP` | `Major`, `Minor` or `Patch` (default). |
+| `RELEASE_NOTES` | Optional markdown. It goes under the `## [X.Y.Z] - date` heading in `CHANGELOG.md`, above the released `### Added`, `### Changed` and `### Fixed` sections. Use `###` or lower headings; `#` and `##` headings fail the release. |
+
+The `[Unreleased]` section of the repository must have entries. A repository
+without `CHANGELOG.md` gets one.
+
+### Prepare Jenkins
+
+The controller needs the `uno-choice` (Active Choices) plugin, which the
+`jenkins` image installs. The Jenkins credential `github-app` must exist.
+
+1. Run the job one time. This first build registers the parameters and
+   releases nothing.
+2. Open **Manage Jenkins > In-process Script Approval** and approve the
+   `REPOSITORY` script. Until then, the drop-down list shows only an approval
+   message. A change to the script in the shared library needs a new approval.
+3. A repository appears in the list after one build of its `main` job with a
+   shared library that has `RELEASE_NOTES`. Without that build, the job cannot
+   pass the notes.
+
+### Run the job
+
+1. Open **Jenkins > Jobs > Release > Build with Parameters**.
+2. Select `REPOSITORY` and `BUMP`. Optionally write `RELEASE_NOTES`.
+3. Select **Build**.
+4. The build name shows the repository and the version. Open the started
+   repository build for the release details.
+
+When the repository build fails before its `Release` stage, no tag or
+changelog commit is pushed. Run the job again with the same `BUMP`: it
+calculates the same version and overwrites the artifacts that the failed build
+published.
 
 ## Operator scripts
 
