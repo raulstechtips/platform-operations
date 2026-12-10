@@ -16,8 +16,9 @@ usage() {
   cat <<'EOF'
 Usage: backup.sh
 
-Dump one database of a CNPG cluster to the S3 bucket database-backups-dev.
-The script asks for the kube context, namespace, cluster and database.
+Dump one database of a CNPG cluster to the S3 bucket database-backups-prod.
+The script asks for the cluster (dev or prod), namespace, CNPG cluster and
+database. It reads the admin kubeconfig of that cluster from Infisical.
 The application can keep running: the dump and the row counts come from one
 consistent snapshot.
 EOF
@@ -41,7 +42,7 @@ trap cleanup EXIT
 load_s3_credentials
 
 step "Source"
-select_context KUBE_CONTEXT "Source kube context"
+select_cluster "Source cluster"
 ask NAMESPACE "Namespace"
 ask CLUSTER "CNPG cluster"
 ask DATABASE "Database"
@@ -54,7 +55,7 @@ NAME="$CLUSTER-$DATABASE-$(date -u +%Y%m%dT%H%M%SZ)"
 PREFIX="$S3_ALIAS/$S3_BUCKET/$NAME"
 s3 ls "$PREFIX/" 2>/dev/null | grep -q . && die "backup $NAME already exists"
 
-info "context        $KUBE_CONTEXT"
+info "environment    $KUBE_ENV"
 info "cluster        $NAMESPACE/$CLUSTER  (primary $PRIMARY)"
 info "database       $DATABASE"
 info "backup         $S3_BUCKET/$NAME/"
@@ -139,7 +140,7 @@ info "sha256         $SHA256"
 jq -n \
   --arg name "$NAME" \
   --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  --arg context "$KUBE_CONTEXT" --arg namespace "$NAMESPACE" \
+  --arg context "$KUBE_ENV" --arg namespace "$NAMESPACE" \
   --arg cluster "$CLUSTER" --arg database "$DATABASE" \
   --argjson serverVersionNum "$SERVER_VERSION_NUM" \
   --arg sha256 "$SHA256" --argjson bytes "$BYTES" \

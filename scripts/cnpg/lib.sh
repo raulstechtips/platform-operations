@@ -2,24 +2,30 @@
 #
 # Shared functions for backup.sh and copy.sh. Source this file; do not run it.
 #
-# The scripts run as the operator: kubectl uses the operator's own contexts and
-# the Infisical CLI uses the operator's own login. Postgres commands run inside
-# the CNPG primary as the postgres user, so no database password is needed.
+# The scripts run as the operator: the Infisical CLI uses the operator's own
+# login, and kubectl uses the admin kubeconfig that Infisical holds for the
+# selected cluster. Postgres commands run inside the CNPG primary as the
+# postgres user, so no database password is needed.
 
 if [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
   printf 'These scripts need Bash 4 or later; this is Bash %s. On macOS, install bash with Homebrew.\n' "$BASH_VERSION" >&2
   exit 1
 fi
 
-# Infisical holds the MinIO keys of the backup bucket. A later change moves
-# these values to the production Infisical.
+# The production Infisical holds the MinIO keys of the backup bucket.
 INFISICAL_API_URL="https://infisical.prod.raulstechtips.dev/api"
 INFISICAL_PROJECT_ID="a86484a5-93d4-4443-a85f-105e822d5973"
-INFISICAL_ENV="dev"
+INFISICAL_ENV="prod"
 INFISICAL_PATH="/minio/users/database-backups/rw"
 
-S3_ENDPOINT="https://s3-api.dev.raulstechtips.dev"
-S3_BUCKET="database-backups-dev"
+# Each Infisical environment holds the admin kubeconfig of its own cluster:
+# dev -> the dev cluster, prod -> the prod cluster.
+KUBECONFIG_PATH="/admin/kubernetes"
+KUBECONFIG_KEY="KUBECONFIG_ADMIN"
+KUBECONFIG_CONTEXT="default"
+
+S3_ENDPOINT="https://s3-api.prod.raulstechtips.dev"
+S3_BUCKET="database-backups-prod"
 S3_ALIAS="dbbackups"
 
 # CNPG adds this function to every database it manages. PgBouncer poolers use it
@@ -75,20 +81,52 @@ confirm() {
   case "$reply" in [yY]*) ;; *) die "aborted by the operator" ;; esac
 }
 
-# No default: the current context is never used by accident.
-select_context() {
-  local var=$1 label=$2 reply i
+# No default: the cluster is never chosen by accident. The kubeconfig is read
+# at this prompt, so Infisical can stop at a later prompt. It stays in a shell
+# variable and reaches kubectl through a pipe; it is never written to a file.
+# Infisical not reachable -> pick a local kube context. Any other Infisical
+# error stops, the same as for the S3 keys.
+select_cluster() {
+  if ! curl -fsS -o /dev/null --max-time 10 "$INFISICAL_API_URL/status" 2>/dev/null; then
+    warn "Infisical is not reachable at $INFISICAL_API_URL. Select a local kube context."
+    select_local_context "$1"
+    return 0
+  fi
+  KUBE_SOURCE=infisical
+  ask KUBE_ENV "$1 (dev or prod)"
+  case "$KUBE_ENV" in dev|prod) ;; *) die "unknown cluster '$KUBE_ENV'; use dev or prod" ;; esac
+  KUBE_CONFIG=$(infisical secrets get "$KUBECONFIG_KEY" --plain --silent \
+                  --domain "$INFISICAL_API_URL" --projectId "$INFISICAL_PROJECT_ID" \
+                  --env "$KUBE_ENV" --path "$KUBECONFIG_PATH") \
+    || die "reading $KUBECONFIG_KEY from Infisical $KUBE_ENV $KUBECONFIG_PATH failed. Run 'infisical login' and check your access."
+  [ -n "$KUBE_CONFIG" ] || die "$KUBECONFIG_KEY in Infisical $KUBE_ENV $KUBECONFIG_PATH is empty"
+  kubectl_env get namespace kube-system -o name >/dev/null \
+    || die "cannot reach the $KUBE_ENV cluster with the kubeconfig from Infisical"
+  info "kubeconfig     Infisical $KUBE_ENV $KUBECONFIG_PATH"
+}
+
+# The operator's own kubeconfig. No default: the current context is never used
+# by accident. An OIDC context does not work while Keycloak is down.
+select_local_context() {
+  local reply i
   local -a contexts
+  KUBE_SOURCE=local
   mapfile -t contexts < <(kubectl config get-contexts -o name)
-  [ "${#contexts[@]}" -gt 0 ] || die "kubectl has no contexts"
-  printf '%s:\n' "$label" >&2
+  [ "${#contexts[@]}" -gt 0 ] || die "kubectl has no local contexts"
+  printf '%s:\n' "$1" >&2
   for i in "${!contexts[@]}"; do printf '  %d) %s\n' "$((i + 1))" "${contexts[$i]}" >&2; done
   ask reply "Context number or name"
   if [[ "$reply" =~ ^[0-9]+$ ]] && [ "$reply" -ge 1 ] && [ "$reply" -le "${#contexts[@]}" ]; then
     reply=${contexts[$((reply - 1))]}
   fi
   for i in "${contexts[@]}"; do
-    if [ "$i" = "$reply" ]; then printf -v "$var" '%s' "$reply"; return 0; fi
+    if [ "$i" = "$reply" ]; then
+      KUBE_ENV=$reply
+      kubectl_env get namespace kube-system -o name >/dev/null \
+        || die "cannot reach the cluster of local context $KUBE_ENV"
+      info "kubeconfig     local context $KUBE_ENV"
+      return 0
+    fi
   done
   die "unknown context: $reply"
 }
@@ -126,12 +164,16 @@ s3() {
     mc --quiet --no-color "$@"
 }
 
-kube() { kubectl --context "$KUBE_CONTEXT" -n "$NAMESPACE" "$@"; }
+kubectl_env() {
+  if [ "$KUBE_SOURCE" = local ]; then kubectl --context "$KUBE_ENV" "$@"
+  else kubectl --kubeconfig <(printf '%s\n' "$KUBE_CONFIG") --context "$KUBECONFIG_CONTEXT" "$@"; fi
+}
+kube() { kubectl_env -n "$NAMESPACE" "$@"; }
 
 find_primary() {
   PRIMARY=$(kube get cluster "$CLUSTER" -o jsonpath='{.status.currentPrimary}') \
-    || die "cannot read cluster '$CLUSTER' in $KUBE_CONTEXT/$NAMESPACE"
-  [ -n "$PRIMARY" ] || die "cluster '$CLUSTER' in $KUBE_CONTEXT/$NAMESPACE has no current primary"
+    || die "cannot read cluster '$CLUSTER' in $KUBE_ENV/$NAMESPACE"
+  [ -n "$PRIMARY" ] || die "cluster '$CLUSTER' in $KUBE_ENV/$NAMESPACE has no current primary"
 }
 
 psql_q() {

@@ -26,6 +26,7 @@ Jenkins home
     +-- Rotate Minio Keys
     +-- Delete Minio User
     +-- Infisical Release Sync
+    +-- Release
 ```
 
 Discovery reads filenames matching `pipelines/*.Jenkinsfile`. It does not
@@ -350,26 +351,79 @@ after the build.
 4. Check the build's **Console Output** and description for the created
    branches.
 
+## Release
+
+Entry point: `pipelines/release.Jenkinsfile`.
+
+The job releases one repository. It is the only way to start a release: a
+repository `main` job refuses `RELEASE_VERSION` when `Jobs/release` did not
+start the build. The job:
+
+1. Reads the highest `X.Y.Z` tag of the repository (`0.0.0` when there is no
+   release) and increases the selected part by 1. `Major` and `Minor` set the
+   lower parts to 0.
+2. Starts `raulstechtips/<repository>/main` with `RELEASE_VERSION` and
+   `RELEASE_NOTES`, and waits for it. That build releases `CHANGELOG.md`, builds
+   and publishes the release artifacts, pushes the `release: X.Y.Z` commit and
+   the tag, and runs the Argo release step. The job takes the result of that
+   build: a failed SecObserve gate makes both builds unstable, not failed.
+
+| Input | Value |
+| --- | --- |
+| `REPOSITORY` | Drop-down list of the repositories whose `main` job has the `RELEASE_VERSION` parameter. The list is read each time the page opens. |
+| `BUMP` | `Major`, `Minor` or `Patch` (default). |
+| `RELEASE_NOTES` | Optional markdown. It goes under the `## [X.Y.Z] - date` heading in `CHANGELOG.md`, above the released `### Added`, `### Changed` and `### Fixed` sections. Use `###` or lower headings; `#` and `##` headings fail the release. |
+
+The `[Unreleased]` section of the repository must have entries. A repository
+without `CHANGELOG.md` gets one.
+
+### Prepare Jenkins
+
+The controller needs the `uno-choice` (Active Choices) plugin, which the
+`jenkins` image installs. The Jenkins credential `github-app` must exist.
+
+1. Run the job one time. This first build registers the parameters and
+   releases nothing.
+2. Open **Manage Jenkins > In-process Script Approval** and approve the
+   `REPOSITORY` script. Until then, the drop-down list shows only an approval
+   message. A change to the script in the shared library needs a new approval.
+3. A repository appears in the list after one build of its `main` job with a
+   shared library that has `RELEASE_NOTES`. Without that build, the job cannot
+   pass the notes.
+
+### Run the job
+
+1. Open **Jenkins > Jobs > Release > Build with Parameters**.
+2. Select `REPOSITORY` and `BUMP`. Optionally write `RELEASE_NOTES`.
+3. Select **Build**.
+4. The build name shows the repository and the version. Open the started
+   repository build for the release details.
+
+When the repository build fails before its `Release` stage, no tag or
+changelog commit is pushed. Run the job again with the same `BUMP`: it
+calculates the same version and overwrites the artifacts that the failed build
+published.
+
 ## Operator scripts
 
-The scripts use the operator's own kubeconfig contexts and Infisical login.
-Kubernetes RBAC and Infisical access decide who can run them.
+The scripts use the operator's own Infisical login. Infisical access decides
+who can run them.
 
 ### CNPG database backup and copy
 
 | Script | Purpose |
 | --- | --- |
-| `scripts/cnpg/backup.sh` | Dump one database of a CNPG cluster to the S3 bucket `database-backups-dev`. |
+| `scripts/cnpg/backup.sh` | Dump one database of a CNPG cluster to the S3 bucket `database-backups-prod`. |
 | `scripts/cnpg/copy.sh` | Restore a backup into an existing database of a CNPG cluster. The database name and the owner can be different from the source. |
 
 The scripts need:
 
 - Bash 4 or later, `kubectl`, `mc` (MinIO client), `infisical`, `jq`, `curl`,
   `shasum` and `base64` on the workstation.
-- A kubeconfig context that can `exec` into the CNPG pods and read the owner
-  Secret in the cluster namespace.
-- An Infisical login (`infisical login`) with read access to project `k3s`,
-  environment `dev`, path `/minio/users/database-backups/rw`.
+- An Infisical login (`infisical login`) with read access to project `k3s`:
+  - environment `prod`, path `/minio/users/database-backups/rw` (S3 keys);
+  - environment `dev` or `prod`, path `/admin/kubernetes`, key
+    `KUBECONFIG_ADMIN` (admin kubeconfig of the cluster that you select).
 
 All Postgres commands run inside the CNPG primary as the `postgres` user.
 The scripts do not use a database password.
@@ -388,20 +442,43 @@ itself at a later prompt, for example when you move the Infisical database.
 The keys go only into the environment of the `mc` command. They are not
 written to a file or put on a command line.
 
+#### Kubeconfig
+
+Normally the scripts do not use `~/.kube/config` or a local kube context. At
+the cluster prompt you type `dev` or `prod`. The script then reads
+`KUBECONFIG_ADMIN` from Infisical, environment `dev` or `prod`, path
+`/admin/kubernetes`, and uses its context `default`. This works also when
+Keycloak is down and the OIDC contexts do not work.
+
+- The kubeconfig is read at the cluster prompt, before the later prompts. You
+  can stop Infisical after that prompt.
+- If the read fails, or the cluster does not answer with that kubeconfig, the
+  script stops. Run `infisical login`, then run the script again.
+- If Infisical does not respond, for example when you restore the Infisical
+  database, the script shows a `WARNING` and a list of your local kube
+  contexts. Type the number or name of a context. There is no default. The
+  `source.context` field of a backup then holds the context name. An OIDC
+  context does not work while Keycloak is down; use a context with an admin
+  certificate.
+
+The kubeconfig stays in a shell variable. Each `kubectl` command gets it
+through a pipe (`--kubeconfig <(...)`). It is not written to a file.
+
 #### Backup layout
 
-Each backup is one folder in `database-backups-dev`. The name is
+Each backup is one folder in `database-backups-prod`. The name is
 `<cluster>-<database>-<UTC time>`, for example
 `pg-prod-keycloak-20261203T003052Z`:
 
 ```text
-database-backups-dev/
+database-backups-prod/
 +-- pg-prod-keycloak-20261203T003052Z/
     +-- pg-prod-keycloak-20261203T003052Z.dump   pg_dump custom format
     +-- pg-prod-keycloak-20261203T003052Z.json   metadata
 ```
 
-The JSON file holds the source context, namespace, cluster, database and
+The JSON file holds the source cluster (`dev` or `prod`, in the field
+`source.context`), namespace, CNPG cluster, database and
 Postgres version, the SHA-256 and size of the dump, the row count of each
 table, and the warnings. Cluster and database names can contain hyphens, so
 the scripts read these values from the JSON file, not from the folder name.
@@ -413,7 +490,7 @@ the scripts read these values from the JSON file, not from the folder name.
 
    | Prompt | Value |
    | --- | --- |
-   | Source kube context | Number or name from the list. There is no default. |
+   | Source cluster (dev or prod) | `dev` or `prod`. There is no default. When Infisical does not respond: a local context number or name. |
    | Namespace | Namespace of the CNPG cluster, for example `prod` |
    | CNPG cluster | Cluster name, for example `pg-prod` |
    | Database | Database to dump, for example `keycloak` |
@@ -444,7 +521,7 @@ Before you start:
    | Prompt | Value |
    | --- | --- |
    | Backup folder name | Name printed by `backup.sh` |
-   | Target kube context | Number or name from the list. There is no default. |
+   | Target cluster (dev or prod) | `dev` or `prod`. There is no default. When Infisical does not respond: a local context number or name. |
    | Namespace | Namespace of the target CNPG cluster |
    | CNPG cluster | Target cluster name |
    | Database | Target database. Default `app`. |

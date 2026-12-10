@@ -17,9 +17,10 @@ usage() {
   cat <<'EOF'
 Usage: copy.sh
 
-Restore a backup from the S3 bucket database-backups-dev into an existing
+Restore a backup from the S3 bucket database-backups-prod into an existing
 database of a CNPG cluster. The script asks for the backup folder name, then
-the target kube context, namespace, cluster, database and owner Secret.
+the target cluster (dev or prod), namespace, CNPG cluster, database and owner
+Secret. It reads the admin kubeconfig of that cluster from Infisical.
 
 Everything in the target database is replaced. Stop the application that uses
 the target database before you continue.
@@ -63,7 +64,7 @@ info "tables         $(jq -r '.tables | length' "$WORK/meta.json")"
 jq -r '.warnings[]' "$WORK/meta.json" | while IFS= read -r line; do warn "$line is not restored"; done
 
 step "Target"
-select_context KUBE_CONTEXT "Target kube context"
+select_cluster "Target cluster"
 ask NAMESPACE "Namespace"
 ask CLUSTER "CNPG cluster"
 ask DATABASE "Database" "app"
@@ -92,7 +93,7 @@ TARGET_VERSION=$(psql_q postgres "SHOW server_version_num;")
 conns=$(psql_q postgres "SELECT count(*) FROM pg_stat_activity WHERE datname = '$DATABASE' AND backend_type = 'client backend' AND pid <> pg_backend_pid();")
 [ "$conns" = "0" ] || die "$conns open connection(s) to '$DATABASE'; scale the application down first"
 
-info "context        $KUBE_CONTEXT"
+info "environment    $KUBE_ENV"
 info "cluster        $NAMESPACE/$CLUSTER  (primary $PRIMARY)"
 info "database       $DATABASE  (owner $OWNER)"
 info "connections    0"
@@ -104,7 +105,7 @@ ACTUAL_SHA=$(shasum -a 256 "$WORK/$DUMP_FILE" | cut -d' ' -f1)
   || die "checksum mismatch: expected $EXPECTED_SHA, got $ACTUAL_SHA. Nothing was changed."
 info "sha256         ok"
 
-confirm "This replaces everything in $KUBE_CONTEXT $NAMESPACE/$CLUSTER database $DATABASE with backup $BACKUP. Continue?"
+confirm "This replaces everything in $KUBE_ENV $NAMESPACE/$CLUSTER database $DATABASE with backup $BACKUP. Continue?"
 
 step "Resetting $DATABASE"
 
@@ -189,5 +190,5 @@ fi
 info "tables         $(grep -c . "$WORK/target.tsv") match the backup"
 
 step "Complete"
-info "$KUBE_CONTEXT $NAMESPACE/$CLUSTER database $DATABASE now holds backup $BACKUP"
+info "$KUBE_ENV $NAMESPACE/$CLUSTER database $DATABASE now holds backup $BACKUP"
 info "start the application again"
