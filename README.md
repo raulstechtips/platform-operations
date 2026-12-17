@@ -299,9 +299,10 @@ input and changes nothing. Refresh the job page after the build.
 
 Entry point: `pipelines/infisical-release-sync.Jenkinsfile`.
 
-The job creates the missing `release/vX.Y.Z` branches in
-`raulstechtips/secrets-manager`, one for each upstream Infisical platform tag
-`vX.Y.Z` that is newer than the newest release branch. For each tag it:
+The job runs daily at 06:00 UTC. Each run creates at most one branch in
+`raulstechtips/secrets-manager`. It selects the next upstream Infisical platform
+tag after the newest `release/vX.Y.Z` branch. If no newer tag exists, the job
+stops without downloading history. Otherwise, it:
 
 1. Cuts `release/<tag>` from the upstream tag.
 2. Cherry-picks the commits of the previous release branch after that branch's
@@ -312,22 +313,20 @@ The job creates the missing `release/vX.Y.Z` branches in
 
 | Input | Value |
 | --- | --- |
-| `MODE` | `next`: create only the next branch. `all`: create every missing branch, oldest first. |
+| `MODE` | `auto`: scheduled default. `next`: run manually to catch up one release at a time. |
 
 The Jenkinsfile sets the `MODE` default and the timer:
 
 ```groovy
 infisicalReleaseSyncPipeline(
-    mode: 'next',   // 'all' after the backfill
-    schedule: ''    // 'TZ=UTC\n0 6 * * *' after the backfill
+    mode: 'auto',
+    schedule: 'TZ=UTC\n0 6 * * *'
 )
 ```
 
-A timer run uses the `MODE` default. During the backfill keep `next` with no
-schedule, and run the job by hand for each release. Near the end, set `all`
-and the schedule, so that the nightly run creates the remaining branches.
-After a change to the Jenkinsfile, run the job once by hand so that Jenkins
-registers the new default and timer.
+After a change to the Jenkinsfile, run the job once with `MODE=next` so Jenkins
+registers the new default and timer. This run can create the next release.
+Manual runs do not change the schedule.
 
 The job stops, and pushes nothing for that tag, when the previous release
 branch has a merge commit after its tag, or when a cherry-pick does not apply.
@@ -340,16 +339,15 @@ The Jenkins credential `github-app` must exist, and the GitHub App must have
 Contents and Workflows write access to `raulstechtips/secrets-manager`. The
 first branch, `release/v0.162.21`, must exist before the first run.
 On the first build, Jenkins registers the job parameters. That build fails
-with `MODE must be 'next' or 'all'` and changes nothing. Refresh the job page
+with `MODE must be 'next' or 'auto'` and changes nothing. Refresh the job page
 after the build.
 
 ### Run the job
 
 1. Open **Jenkins > Jobs > Infisical Release Sync > Build with Parameters**.
-2. Select `MODE`.
+2. Select `MODE=next`.
 3. Select **Build**.
-4. Check the build's **Console Output** and description for the created
-   branches.
+4. Check the build's **Console Output** and description for the new branch.
 
 ## Release
 
