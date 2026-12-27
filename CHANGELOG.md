@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - [DEVSECOPS-31](https://raulstechtips.atlassian.net/browse/DEVSECOPS-31)
+  - Keep `alpine/k8s` below `1.38` in the shared Renovate rules, because the clusters run Kubernetes `1.37`. Raise the limit after each cluster upgrade.
   - Remove the fixed Helm version from the shared Renovate rules. It did not follow the Helm version in `tools.yaml` of `jenkins-shared-library`.
 
 - [DEVSECOPS-220](https://raulstechtips.atlassian.net/browse/DEVSECOPS-220)
