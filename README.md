@@ -452,7 +452,8 @@ close a PR for a major update, Renovate does not propose that major version agai
 ### Prepare Jenkins
 
 1. Create a GitHub App for Renovate without a webhook. Give it read and write access to
-   Contents, Pull requests, Issues, Commit statuses and Workflows. Do not use the app of
+   Contents, Pull requests, Issues, Commit statuses, Checks and Workflows, and read access to
+   Administration, Dependabot alerts and Members (organization). Do not use the app of
    `raulstechtips-jenkins[bot]`: Jenkins does not build its commits.
 2. Install the app only on the repositories that Renovate can change.
 3. Convert the private key, because Jenkins reads only PKCS#8:
