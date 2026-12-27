@@ -1,0 +1,51 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Shared update rules for the raulstechtips repositories",
+  "extends": ["config:recommended"],
+  "branchPrefix": "renovate/",
+  "rebaseWhen": "behind-base-branch",
+  "reviewers": ["chakraborty29"],
+  "prHourlyLimit": 0,
+  "minimumReleaseAge": "3 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "constraints": {
+    "helm": "3.18.4"
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Release tag of the shared library in a Jenkinsfile. @main has no version and stays as it is",
+      "managerFilePatterns": ["/(^|/)([^/]+\\.)?Jenkinsfile$/"],
+      "matchStrings": ["@Library\\('jenkins-shared-library@(?<currentValue>\\d+\\.\\d+\\.\\d+)'\\)"],
+      "depNameTemplate": "jenkins-shared-library",
+      "packageNameTemplate": "https://github.com/raulstechtips/jenkins-shared-library",
+      "datasourceTemplate": "git-tags",
+      "versioningTemplate": "semver"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "One PR for all updates that are not major",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "all non-major"
+    },
+    {
+      "description": "Our own releases do not wait",
+      "matchPackageNames": ["ghcr.io/raulstechtips/**", "https://github.com/raulstechtips/**"],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "Use only X.Y.Z releases of our charts, not the branch builds",
+      "matchManagers": ["helmv3"],
+      "matchPackageNames": ["ghcr.io/raulstechtips/**"],
+      "versioning": "semver",
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+$/"
+    },
+    {
+      "description": "The Jenkins pipelines write our image tags",
+      "matchManagers": ["helm-values"],
+      "matchPackageNames": ["ghcr.io/raulstechtips/**"],
+      "enabled": false
+    }
+  ]
+}

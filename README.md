@@ -27,6 +27,7 @@ Jenkins home
     +-- Delete Minio User
     +-- Infisical Release Sync
     +-- Release
+    +-- Renovate
 ```
 
 Discovery reads filenames matching `pipelines/*.Jenkinsfile`. It does not
@@ -401,6 +402,72 @@ When the repository build fails before its `Release` stage, no tag or
 changelog commit is pushed. Run the job again with the same `BUMP`: it
 calculates the same version and overwrites the artifacts that the failed build
 published.
+
+## Renovate
+
+Entry point: `pipelines/renovate.Jenkinsfile`.
+
+The job runs [Renovate](https://docs.renovatebot.com/) every hour. Renovate compares the
+versions in a repository with the newest releases, and opens or updates PRs. It never merges.
+It works only on a repository that has the Renovate GitHub App installed **and** a
+`renovate.json` on `main`:
+
+```json
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>raulstechtips/platform-operations//renovate/default"]
+}
+```
+
+`renovate/default.json` has the rules for all repositories. A change on `main` applies to
+all of them in the next run:
+
+- One PR has all updates that are not major. Each major update has its own PR.
+- Branches are `renovate/<text>`. When `main` changes, the next run makes the branch again
+  from `main`. It does not do this after a person pushes a commit to the branch.
+- A third-party release waits 3 days. If a registry gives no release date, there is no wait.
+  Our own releases do not wait.
+- For our own charts, only `X.Y.Z` releases count. The pipelines write our own image tags, so
+  Renovate ignores them.
+- A `Jenkinsfile` with a library release tag gets library updates. One with `@main` does not.
+- Each PR adds a `Dependency updates` block to `CHANGELOG.md`.
+- `constraints.helm` is the Helm version that writes `Chart.lock`. Keep it equal to `helm` in
+  `tools.yaml` of `jenkins-shared-library`.
+
+Put a rule for one repository in its own `renovate.json`. For example, this rule skips one
+bad version:
+
+```json
+"packageRules": [
+  {
+    "matchPackageNames": ["oauth2-proxy"],
+    "allowedVersions": "!/^8\\.5\\.1$/"
+  }
+]
+```
+
+If you close the PR for the updates that are not major, the next run opens it again. If you
+close a PR for a major update, Renovate does not propose that major version again.
+
+### Prepare Jenkins
+
+1. Create a GitHub App for Renovate without a webhook. Give it read and write access to
+   Contents, Pull requests, Issues, Commit statuses, Checks and Workflows, and read access to
+   Administration, Dependabot alerts and Members (organization). Do not use the app of
+   `raulstechtips-jenkins[bot]`: Jenkins does not build its commits.
+2. Install the app only on the repositories that Renovate can change.
+3. Convert the private key, because Jenkins reads only PKCS#8:
+   `openssl pkcs8 -topk8 -inform PEM -outform PEM -nocrypt -in app.pem -out app-pkcs8.pem`.
+4. Store `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` in Infisical, environment `prod`, path
+   `/jenkins/renovate`. `cluster-config` makes the Jenkins credential `renovate-github-app`
+   from them.
+5. Run the job once. The first build is a dry run and registers the parameter and the timer.
+
+### Run the job
+
+1. Open **Jenkins > Jobs > Renovate > Build with Parameters**.
+2. Select `DRY_RUN` to only log the planned branches and PRs.
+3. Select **Build**. A manual run does not change the timer.
 
 ## Operator scripts
 
