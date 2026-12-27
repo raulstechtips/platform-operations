@@ -43,6 +43,11 @@
       "matchManagers": ["helm-values"],
       "matchPackageNames": ["ghcr.io/raulstechtips/**"],
       "enabled": false
+    },
+    {
+      "description": "kubectl stays on the Kubernetes version of the clusters, 1.37. Raise this limit after each cluster upgrade",
+      "matchPackageNames": ["alpine/k8s"],
+      "allowedVersions": "<1.38"
     }
   ]
 }

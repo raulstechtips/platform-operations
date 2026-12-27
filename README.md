@@ -429,6 +429,8 @@ all of them in the next run:
   Our own releases do not wait.
 - For our own charts, only `X.Y.Z` releases count. The pipelines write our own image tags, so
   Renovate ignores them.
+- `alpine/k8s` stays below `1.38`, because the clusters run Kubernetes `1.37`. After you upgrade
+  the clusters to a new minor version, raise `allowedVersions` in this rule.
 - A `Jenkinsfile` with a library release tag gets library updates. One with `@main` does not.
 - Each PR adds a `Dependency updates` block to `CHANGELOG.md`.
 
