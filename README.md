@@ -431,8 +431,6 @@ all of them in the next run:
   Renovate ignores them.
 - A `Jenkinsfile` with a library release tag gets library updates. One with `@main` does not.
 - Each PR adds a `Dependency updates` block to `CHANGELOG.md`.
-- `constraints.helm` is the Helm version that writes `Chart.lock`. Keep it equal to `helm` in
-  `tools.yaml` of `jenkins-shared-library`.
 
 Put a rule for one repository in its own `renovate.json`. For example, this rule skips one
 bad version:

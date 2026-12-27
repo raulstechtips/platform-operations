@@ -8,9 +8,6 @@
   "prHourlyLimit": 0,
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
-  "constraints": {
-    "helm": "3.18.4"
-  },
   "customManagers": [
     {
       "customType": "regex",
